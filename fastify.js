@@ -152,7 +152,9 @@ function fastify (serverOptions) {
       ready: false,
       booting: false,
       aborted: false,
-      readyResolver: null
+      readyResolver: null,
+      pendingOnResponse: 0,
+      onResponseDrain: null
     },
     [kKeepAliveConnections]: keepAliveConnections,
     [kSupportedHTTPMethods]: {
@@ -442,21 +444,44 @@ function fastify (serverOptions) {
           instance.server.closeHttp2Sessions()
         }
 
+        function finishClose () {
+          if (fastify[kState].pendingOnResponse > 0) {
+            fastify[kState].onResponseDrain = done
+            return
+          }
+          done()
+        }
+
         // No new TCP connections are accepted.
         // We must call close on the server even if we are not listening
         // otherwise memory will be leaked.
         // https://github.com/nodejs/node/issues/48604
         if (!options.serverFactory || fastify[kState].listening) {
-          instance.server.close(function (err) {
-            /* c8 ignore next 6 */
-            if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') {
-              done(null)
-            } else {
-              done()
-            }
+          // server.close() only reaps the keep-alive connections that are idle
+          // when it is called. A connection that is serving a request at that
+          // point becomes idle later, and would otherwise keep close() waiting
+          // until keepAliveTimeout, so reap those too.
+          let reaper = null
+          let closed = false
+          if (forceCloseConnections === 'idle' && fastify[kState].listening) {
+            reaper = setInterval(() => {
+              /* c8 ignore next 4 */
+              if (closed) {
+                clearInterval(reaper)
+                return
+              }
+              instance.server.closeIdleConnections()
+            }, 250)
+            reaper.unref()
+          }
+
+          instance.server.close(function () {
+            closed = true
+            clearInterval(reaper)
+            finishClose()
           })
         } else {
-          process.nextTick(done, null)
+          process.nextTick(finishClose)
         }
       })
     })
