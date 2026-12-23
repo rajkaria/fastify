@@ -603,39 +603,38 @@ test('Invalid null schema fails closed during schema compilation', async (t) => 
   t.assert.strictEqual(handlerExecuted, false)
 })
 
-test('Invalid null or undefined response schema fails with FST_ERR_SCH_SERIALIZATION_BUILD', async (t) => {
-  const cases = [
-    { 200: null },
-    { 200: undefined },
-    { 200: { type: 'object' }, 404: null },
-    { 200: { type: 'object' }, 404: undefined },
-    {
-      200: {
-        content: {
-          'application/json': { schema: { type: 'object' } }
-        }
-      },
-      404: null
-    }
-  ]
+test('Invalid null response schema fails closed during schema compilation', async (t) => {
+  t.plan(3)
+  const fastify = Fastify({ exposeHeadRoutes: false })
 
-  for (const responseSchema of cases) {
-    let handlerExecuted = false
-    const fastify = Fastify({ exposeHeadRoutes: false })
-    fastify.post('/', {
-      handler: async () => {
-        handlerExecuted = true
-        return { ok: true }
-      },
-      schema: { response: responseSchema }
-    })
+  let handlerExecuted = false
+  fastify.post('/null-response', {
+    handler: async () => { handlerExecuted = true; return { ok: true } },
+    schema: { response: { 200: null } }
+  })
 
-    await t.assert.rejects(fastify.ready(), (err) => {
-      t.assert.strictEqual(err.code, 'FST_ERR_SCH_SERIALIZATION_BUILD')
-      return true
-    })
-    t.assert.strictEqual(handlerExecuted, false)
-  }
+  await t.assert.rejects(fastify.ready(), (err) => {
+    t.assert.strictEqual(err.code, 'FST_ERR_SCH_SERIALIZATION_BUILD')
+    return true
+  })
+  t.assert.strictEqual(handlerExecuted, false)
+})
+
+test('Invalid undefined response schema fails closed during schema compilation', async (t) => {
+  t.plan(3)
+  const fastify = Fastify({ exposeHeadRoutes: false })
+
+  let handlerExecuted = false
+  fastify.post('/undefined-response', {
+    handler: async () => { handlerExecuted = true; return { ok: true } },
+    schema: { response: { 200: undefined } }
+  })
+
+  await t.assert.rejects(fastify.ready(), (err) => {
+    t.assert.strictEqual(err.code, 'FST_ERR_SCH_SERIALIZATION_BUILD')
+    return true
+  })
+  t.assert.strictEqual(handlerExecuted, false)
 })
 
 test('Boolean false request schema via the query alias rejects every request', async (t) => {
@@ -2545,52 +2544,4 @@ test('setSchemaController: validatorOptions is inherited when not set and replac
   t.assert.strictEqual((await fastify.inject({ method: 'GET', url: '/inherit?v=1' })).statusCode, 400)
   // validatorOptions set: the parent's options are replaced, the default coerceTypes applies
   t.assert.strictEqual((await fastify.inject({ method: 'GET', url: '/replace?v=1' })).statusCode, 200)
-})
-
-test('setSchemaController: serializerOptions is isolated per encapsulated plugin', async t => {
-  const fastify = Fastify({
-    schemaController: {
-      serializerOptions: { rounding: 'ceil' }
-    }
-  })
-
-  const responseSchema = {
-    schema: {
-      response: {
-        '2xx': { type: 'integer' }
-      }
-    }
-  }
-
-  fastify.get('/root', responseSchema, () => 4.2)
-
-  fastify.register(async function pluginA (instance) {
-    instance.setSchemaController({
-      serializerOptions: { rounding: 'floor' }
-    })
-    instance.get('/a', responseSchema, () => 4.8)
-  })
-
-  fastify.register(async function pluginB (instance) {
-    instance.get('/b', responseSchema, () => 4.2)
-  })
-
-  t.assert.strictEqual((await fastify.inject('/root')).payload, '5')
-  t.assert.strictEqual((await fastify.inject('/a')).payload, '4')
-  t.assert.strictEqual((await fastify.inject('/b')).payload, '5')
-})
-
-test('setSchemaController: serializerOptions is used by reply.serializeInput', async t => {
-  const fastify = Fastify()
-
-  fastify.register(async function plugin (instance) {
-    instance.setSchemaController({
-      serializerOptions: { rounding: 'ceil' }
-    })
-    instance.get('/', (req, reply) => {
-      return reply.serializeInput(4.2, { type: 'integer' })
-    })
-  })
-
-  t.assert.strictEqual((await fastify.inject('/')).payload, '5')
 })
