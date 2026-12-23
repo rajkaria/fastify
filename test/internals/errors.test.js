@@ -535,6 +535,16 @@ test('FST_ERR_MISSING_CONTENTTYPE_SERIALIZATION_FN', t => {
   t.assert.ok(error instanceof Error)
 })
 
+test('FST_ERR_MISSING_STATUS_SERIALIZATION_FN', t => {
+  t.plan(5)
+  const error = new errors.FST_ERR_MISSING_STATUS_SERIALIZATION_FN()
+  t.assert.strictEqual(error.name, 'FastifyError')
+  t.assert.strictEqual(error.code, 'FST_ERR_MISSING_STATUS_SERIALIZATION_FN')
+  t.assert.strictEqual(error.message, 'Missing serialization function. No response schema matches status code "%s"')
+  t.assert.strictEqual(error.statusCode, 500)
+  t.assert.ok(error instanceof Error)
+})
+
 test('FST_ERR_REQ_INVALID_VALIDATION_INVOCATION', t => {
   t.plan(5)
   const error = new errors.FST_ERR_REQ_INVALID_VALIDATION_INVOCATION()
@@ -722,16 +732,6 @@ test('FST_ERR_ROUTE_HANDLER_NOT_FN', t => {
   const error = new errors.FST_ERR_ROUTE_HANDLER_NOT_FN()
   t.assert.strictEqual(error.name, 'FastifyError')
   t.assert.strictEqual(error.code, 'FST_ERR_ROUTE_HANDLER_NOT_FN')
-  t.assert.strictEqual(error.message, 'Handler for %s:%s route must be a function')
-  t.assert.strictEqual(error.statusCode, 500)
-  t.assert.ok(error instanceof TypeError)
-})
-
-test('FST_ERR_ROUTE_ERROR_HANDLER_NOT_FN', t => {
-  t.plan(5)
-  const error = new errors.FST_ERR_ROUTE_ERROR_HANDLER_NOT_FN()
-  t.assert.strictEqual(error.name, 'FastifyError')
-  t.assert.strictEqual(error.code, 'FST_ERR_ROUTE_ERROR_HANDLER_NOT_FN')
   t.assert.strictEqual(error.message, 'Error Handler for %s:%s route, if defined, must be a function')
   t.assert.strictEqual(error.statusCode, 500)
   t.assert.ok(error instanceof TypeError)
