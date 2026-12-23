@@ -346,7 +346,7 @@ The possible values this property may have are:
 null logger [abstract-logging](https://www.npmjs.com/package/abstract-logging) instance.
 
 + `object`: a standard Pino [options
-  object](https://github.com/pinojs/pino/blob/c77d8ec5ce/docs/API.md#constructor).
+  object](https://github.com/pinojs/pino/blob/main/docs/api.md#options).
   This will be passed directly to the Pino constructor. If the following
   properties are not present on the object, they will be added accordingly:
     * `level`: the minimum logging level. If not set, it will be set to
@@ -651,6 +651,9 @@ The maximum amount of time in *milliseconds* in which a plugin can load. If not,
 [`ready`](#ready) will complete with an `Error` with code
 `'ERR_AVVIO_PLUGIN_TIMEOUT'`. When set to `0`, disables this check. This
 controls [avvio](https://www.npmjs.com/package/avvio) 's `timeout` parameter.
+Must be an integer between `0` and `2147483647`, the longest delay a Node.js
+timer supports. A longer delay overflows the timer and fires after 1
+millisecond, so every plugin would fail to load.
 
 ### `querystringParser`
 <a id="factory-querystring-parser"></a>
@@ -750,9 +753,12 @@ const fastify = require('fastify')({
     if (error instanceof FST_ERR_BAD_URL) {
       res.code(400)
       return res.send("Provided url is not valid")
-    } else if(error instanceof FST_ERR_ASYNC_CONSTRAINT) {
+    } else if (error instanceof FST_ERR_ASYNC_CONSTRAINT) {
       res.code(400)
       return res.send("Provided header is not valid")
+    } else if (error instanceof FST_ERR_MAX_PARAM_LENGTH) {
+      res.code(414)
+      return res.send("Provided path parameter exceeds maximum length")
     } else {
       res.send(error)
     }
@@ -1089,9 +1095,9 @@ the route is registered.
 ### `onBadUrl`
 <a id="on-bad-url"></a>
 
-Fastify uses [find-my-way](https://github.com/delvedor/find-my-way) which supports,
-the use case of a badly formatted url (eg: /hello/%world), by default find-my-way
-will invoke the defaultRoute, unless you specify the onBadUrl option.
+Fastify uses [find-my-way](https://github.com/delvedor/find-my-way), which can
+handle a badly formatted URL (e.g. `/hello/%world`). By default, find-my-way
+invokes the `defaultRoute` unless you specify the `onBadUrl` option.
 
 ```js
 const fastify = require('fastify')({
@@ -1110,8 +1116,8 @@ objects and do not provide Fastify's decorated helpers.
 ### `onMaxParamLength`
 <a id="on-max-param-length"></a>
 
-Fastify uses [find-my-way](https://github.com/delvedor/find-my-way) which supports,
-the use case of a provide custom handler when `maxParamLength ` is exceed.
+Fastify uses [find-my-way](https://github.com/delvedor/find-my-way), which lets
+you provide a custom handler when `maxParamLength` is exceeded.
 
 ```js
 const fastify = require('fastify')({
@@ -1395,9 +1401,16 @@ fastify.listen({
   exclusive: false,
   readableAll: false,
   writableAll: false,
-  ipv6Only: false
+  ipv6Only: false,
+  reusePort: false
 }, (err) => {})
 ```
+
+With the [`cluster`](https://nodejs.org/api/cluster.html) module, `reusePort: true`
+lets every worker bind the port itself, and the operating system distributes the
+connections between them instead of the primary process. It needs Node.js
+v22.12.0 or v23.1.0 and a platform that supports it, such as Linux. See
+[`server.listen()`](https://nodejs.org/api/net.html#serverlistenoptions-callback).
 
 #### addresses
 <a id="addresses"></a>
@@ -1507,7 +1520,7 @@ When `fastify.close()` is called, the following steps happen in order:
 3. **Connection draining** based on the
    [`forceCloseConnections`](#forcecloseconnections) option:
    - `"idle"` — idle keep-alive connections are closed; in-flight requests
-     continue.
+     continue, and their connections are closed once they become idle.
    - `true` — all persistent connections are destroyed immediately.
    - `false` — no forced closure; idle connections remain open until they time
      out naturally (see [`keepAliveTimeout`](#keepalivetimeout)).
@@ -2016,8 +2029,11 @@ The handler is bound to the Fastify instance and is fully encapsulated, so
 different plugins can set different error handlers. *async-await* is
 supported as well.
 
-If the error `statusCode` is less than 400, Fastify will automatically
-set it to 500 before calling the error handler.
+The reply status code is not set from the error before a custom error handler
+is called: the handler sets it, for example with
+`reply.code(error.statusCode ?? 500)`. Fastify's default error handler uses the
+error `statusCode` (or `status`) when it is between 400 and 599, and 500
+otherwise. See [Errors](./Errors.md#errors-in-fastify-lifecycle-hooks-and-a-custom-error-handler).
 
 `setErrorHandler` will ***not*** catch:
 - exceptions thrown in an `onResponse` hook because the response has already been

@@ -33,6 +33,7 @@ const {
   kChildLoggerFactory,
   kGenReqId,
   kErrorHandlerAlreadySet,
+  kHasRegisteredRoutes,
   kHandlerTimeout,
   kLogController
 } = require('./lib/symbols.js')
@@ -88,6 +89,7 @@ const {
   FST_ERR_ROUTE_METHOD_ALREADY_SUPPORTED
 } = errorCodes
 
+const { FSTWRN004 } = require('./lib/warnings')
 const { buildErrorHandler } = require('./lib/error-handler.js')
 
 const initChannel = diagnostics.channel('fastify.initialization')
@@ -152,7 +154,9 @@ function fastify (serverOptions) {
       ready: false,
       booting: false,
       aborted: false,
-      readyResolver: null
+      readyResolver: null,
+      pendingOnResponse: 0,
+      onResponseDrain: null
     },
     [kKeepAliveConnections]: keepAliveConnections,
     [kSupportedHTTPMethods]: {
@@ -186,6 +190,7 @@ function fastify (serverOptions) {
     [kSchemaErrorFormatter]: null,
     [kErrorHandler]: buildErrorHandler(),
     [kErrorHandlerAlreadySet]: false,
+    [kHasRegisteredRoutes]: false,
     [kChildLoggerFactory]: options.childLoggerFactory || defaultChildLoggerFactory,
     [kReplySerializerDefault]: null,
     [kContentTypeParser]: new ContentTypeParser(
@@ -442,21 +447,44 @@ function fastify (serverOptions) {
           instance.server.closeHttp2Sessions()
         }
 
+        function finishClose () {
+          if (fastify[kState].pendingOnResponse > 0) {
+            fastify[kState].onResponseDrain = done
+            return
+          }
+          done()
+        }
+
         // No new TCP connections are accepted.
         // We must call close on the server even if we are not listening
         // otherwise memory will be leaked.
         // https://github.com/nodejs/node/issues/48604
         if (!options.serverFactory || fastify[kState].listening) {
-          instance.server.close(function (err) {
-            /* c8 ignore next 6 */
-            if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') {
-              done(null)
-            } else {
-              done()
-            }
+          // server.close() only reaps the keep-alive connections that are idle
+          // when it is called. A connection that is serving a request at that
+          // point becomes idle later, and would otherwise keep close() waiting
+          // until keepAliveTimeout, so reap those too.
+          let reaper = null
+          let closed = false
+          if (forceCloseConnections === 'idle' && fastify[kState].listening) {
+            reaper = setInterval(() => {
+              /* c8 ignore next 4 */
+              if (closed) {
+                clearInterval(reaper)
+                return
+              }
+              instance.server.closeIdleConnections()
+            }, 250)
+            reaper.unref()
+          }
+
+          instance.server.close(function () {
+            closed = true
+            clearInterval(reaper)
+            finishClose()
           })
         } else {
-          process.nextTick(done, null)
+          process.nextTick(finishClose)
         }
       })
     })
@@ -658,7 +686,12 @@ function fastify (serverOptions) {
 
     if (name === 'onClose') {
       this.onClose(fn.bind(this))
-    } else if (name === 'onReady' || name === 'onListen' || name === 'onRoute' || name === 'preClose') {
+    } else if (name === 'onReady' || name === 'onListen' || name === 'preClose') {
+      this[kHooks].add(name, fn)
+    } else if (name === 'onRoute') {
+      if (this[kHasRegisteredRoutes]) {
+        FSTWRN004()
+      }
       this[kHooks].add(name, fn)
     } else {
       this.after((err, done) => {
@@ -866,6 +899,7 @@ function fastify (serverOptions) {
         } else {
           const err = new FST_ERR_ROUTE_REWRITE_NOT_STR(req.url, typeof url)
           req.destroy(err)
+          return
         }
       }
       router.routing(req, res, buildAsyncConstraintCallback(isAsync, req, res))

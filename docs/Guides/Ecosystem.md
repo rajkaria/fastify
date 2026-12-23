@@ -166,6 +166,11 @@ section.
 - [`@agentregistrar/fastify-wag`](https://github.com/agentregistrar/fastify-wag)
   Workload Authorization Grant (WAG / RFC 7523 `jwt-bearer`) verification,
   RFC 9068 access tokens, RFC 9728 metadata, and optional AS endpoints.
+- [`@apiprofiler/fastify`](https://github.com/jul6art/apiprofiler/tree/master/packages/fastify)
+  Per-request profiler for development, in the spirit of the Symfony profiler:
+  SQL queries with N+1 detection, outgoing HTTP calls, logs and a timeline for
+  each request, browsable under `/_profiler` and readable by coding agents
+  through an MCP server.
 - [`@applicazza/fastify-nextjs`](https://github.com/applicazza/fastify-nextjs)
   Alternate Fastify and Next.js integration.
 - [`@attaryz/fastify-devtools`](https://github.com/attaryz/fastify-devtools)
@@ -229,6 +234,10 @@ section.
   Fast sodium-based crypto for @mgcrea/fastify-session
 - [`@mgcrea/pino-pretty-compact`](https://github.com/mgcrea/pino-pretty-compact)
   A custom compact pino-base prettifier
+- [`@openreceive/fastify`](https://github.com/OpenReceive/openreceive/tree/master/packages/js/fastify)
+  Self-hosted Bitcoin Lightning checkout that pays into your own wallet over a
+  receive-only Nostr Wallet Connect (NWC) connection, with optional USDT and
+  USDC swaps.
 - [`@paymos/fastify`](https://paymos.io/docs/server-sdks)
   Fastify 5 plugin for [Paymos](https://paymos.io) custodial crypto payments
   and verified HMAC-SHA256 webhooks
@@ -238,6 +247,9 @@ section.
   validation, ZIP bomb protection, size limits, and optional YARA.
 - [`@punkish/fastify-better-sqlite3`](https://github.com/punkish/fastify-better-sqlite3)
   Plugin for better-sqlite3.
+- [`@rapidoc/fastify`](https://github.com/rapi-doc/RapiDoc/tree/master/packages/rapidoc-fastify)
+  Interactive OpenAPI reference with a console to try requests, served by
+  your Fastify app with RapiDoc.
 - [`@scalar/fastify-api-reference`](https://github.com/scalar/scalar/tree/main/integrations/fastify)
   Beautiful OpenAPI/Swagger API references for Fastify
 - [`@stitchapi/fastify`](https://github.com/rejifald/StitchAPI/tree/main/packages/fastify)
@@ -246,6 +258,8 @@ section.
 - [`@validex/fastify`](https://github.com/chiptoma/validex/tree/main/packages/fastify)
   Zod 4 validation plugin with 25 typed rules, structured error codes, and
   `request.validate()` decorator.
+- [`@webdecoy/fastify`](https://github.com/WebDecoy/node/tree/main/packages/fastify)
+  Bot detection with local tripwire and rate-limit rules and a monitor mode.
 - [`@yeliex/fastify-problem-details`](https://github.com/yeliex/fastify-problem-details)
   RFC 9457 Problem Details implementation for Fastify, with typed HTTP errors.
 - [`@zrosenbauer/fastify-prisma`](https://github.com/zrosenbauer/fastify-prisma)
@@ -369,6 +383,9 @@ section.
   Add `additionalProperties: false` by default to your JSON Schemas.
 - [`fastify-no-icon`](https://github.com/jsumners/fastify-no-icon) Plugin to
   eliminate thrown errors for `/favicon.ico` requests.
+- [`fastify-nodecode`](https://github.com/nodecode-ai/fastify-nodecode) Nodecode
+  Cyber v1 plugin: adds a `nodecode.chat()` decorator over the OpenAI-compatible
+  chat completions endpoint.
 
 - [`fastify-opaque-apake`](https://github.com/squirrelchat/fastify-opaque-apake)
   A Fastify plugin to implement the OPAQUE aPAKE protocol. Uses

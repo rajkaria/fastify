@@ -410,6 +410,13 @@ Such behavior is based on `Response` only allow `readonly` status
 code and headers. The data is not allow to be bi-direction editing,
 and may confuse when checking the `payload` in `onSend` hooks.
 
+Headers of a `Response` are forwarded as-is. A `Response` returned by
+`fetch()` may carry a decoded body while its `content-encoding` and
+`content-length` headers still describe the encoded upstream bytes, so
+remove them before sending it, or use
+[`@fastify/http-proxy`](https://github.com/fastify/fastify-http-proxy)
+to proxy upstream responses.
+
 ```js
 const fs = require('node:fs')
 const { ReadableStream } = require('node:stream/web')
@@ -595,6 +602,8 @@ otherwise, an error will be thrown:
 - `string`
 - `Buffer`
 - `stream`
+- `ReadableStream`
+- `Response`
 - `undefined`
 - `null`
 
@@ -841,8 +850,11 @@ as soon as possible.
 
 > ℹ️ Note:
 > For HTTP/1 responses, the header `Transfer-Encoding: chunked` will be added
-> once you use a trailer. HTTP/2 does not use chunked transfer encoding and
-> sends trailers using its native trailing headers support.
+> once you use a trailer, and any `Content-Length` header is removed: a message
+> must not carry both `Content-Length` and `Transfer-Encoding` ([RFC 9110
+> §6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.1)). HTTP/2 does
+> not use chunked transfer encoding and sends trailers using its native
+> trailing headers support.
 
 > ℹ️ Note:
 > Any error passed to `done` callback will be ignored. If you are interested

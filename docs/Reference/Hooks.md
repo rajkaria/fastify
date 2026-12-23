@@ -258,7 +258,10 @@ fastify.addHook('onResponse', async (request, reply) => {
 
 The `onResponse` hook is executed when a response has been sent, so you will not
 be able to send more data to the client. It can however be useful for sending
-data to external services, for example, to gather statistics.
+data to external services, for example, to gather statistics. `fastify.close()`
+waits for started `onResponse` hooks to settle before running `onClose` hooks,
+so an `onResponse` hook that never settles or awaits `fastify.close()` will
+block shutdown.
 
 ### onTimeout
 
@@ -285,6 +288,13 @@ has been hung up. Therefore, you will not be able to send data to the client.
 > `connectionTimeout`. For application-level per-route timeouts, see the
 > [`handlerTimeout`](./Server.md#factory-handler-timeout) option which uses
 > `request.signal` for cooperative cancellation.
+
+> ℹ️ Note:
+> On HTTP/2, the `onTimeout` hook is triggered when the request's stream times
+> out, for example after `request.raw.setTimeout()`. Session-level timeouts
+> (`connectionTimeout` and `http2SessionTimeout`) apply to the whole session
+> and do not trigger it. As on HTTP/1, the stream is closed when the hook runs,
+> so you will not be able to send data to the client afterwards.
 
 ### onRequestAbort
 
@@ -386,7 +396,7 @@ fastify.addHook('preHandler', async (request, reply) => {
 If you want to respond with a stream, you should avoid using an `async` function
 for the hook. If you must use an `async` function, your code will need to follow
 the pattern in
-[test/hooks-async.js](https://github.com/fastify/fastify/blob/94ea67ef2d8dce8a955d510cd9081aabd036fa85/test/hooks-async.js#L269-L275).
+[test/hooks-async.test.js](https://github.com/fastify/fastify/blob/b7e4b84c2da3f90754907ca86f03b5b224214b38/test/hooks-async.test.js#L724-L730).
 
 ```js
 fastify.addHook('onRequest', (request, reply, done) => {
@@ -483,7 +493,8 @@ fastify.addHook('onListen', async function () {
 
 Triggered when `fastify.close()` is invoked to stop the server. By the time
 `onClose` hooks execute, the HTTP server has already stopped listening, all
-in-flight HTTP requests have been completed, and connections have been drained.
+in-flight HTTP requests have been completed, connections have been drained,
+and started [`onResponse`](#onresponse) hooks have settled.
 This makes `onClose` the safe place for [plugins](./Plugins.md) to release
 resources such as database connection pools, as no new requests will
 arrive.
