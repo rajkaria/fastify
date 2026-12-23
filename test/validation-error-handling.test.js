@@ -1052,3 +1052,25 @@ describe('custom validators that throw non-extensible values', () => {
     })
   }
 })
+
+test('a custom validator returning false without errors rejects the request', async (t) => {
+  const validators = {
+    sync: () => false,
+    async: async () => false
+  }
+
+  for (const [name, validator] of Object.entries(validators)) {
+    const fastify = Fastify()
+    fastify.setValidatorCompiler(() => validator)
+    fastify.post('/', { schema: { body: { type: 'object' } } }, async () => 'handler ran')
+
+    const response = await fastify.inject({ method: 'POST', url: '/', payload: {} })
+    t.assert.strictEqual(response.statusCode, 400, name)
+    t.assert.deepStrictEqual(response.json(), {
+      statusCode: 400,
+      code: 'FST_ERR_VALIDATION',
+      error: 'Bad Request',
+      message: 'body failed validation'
+    }, name)
+  }
+})
