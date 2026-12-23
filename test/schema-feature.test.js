@@ -603,38 +603,39 @@ test('Invalid null schema fails closed during schema compilation', async (t) => 
   t.assert.strictEqual(handlerExecuted, false)
 })
 
-test('Invalid null response schema fails closed during schema compilation', async (t) => {
-  t.plan(3)
-  const fastify = Fastify({ exposeHeadRoutes: false })
+test('Invalid null or undefined response schema fails with FST_ERR_SCH_SERIALIZATION_BUILD', async (t) => {
+  const cases = [
+    { 200: null },
+    { 200: undefined },
+    { 200: { type: 'object' }, 404: null },
+    { 200: { type: 'object' }, 404: undefined },
+    {
+      200: {
+        content: {
+          'application/json': { schema: { type: 'object' } }
+        }
+      },
+      404: null
+    }
+  ]
 
-  let handlerExecuted = false
-  fastify.post('/null-response', {
-    handler: async () => { handlerExecuted = true; return { ok: true } },
-    schema: { response: { 200: null } }
-  })
+  for (const responseSchema of cases) {
+    let handlerExecuted = false
+    const fastify = Fastify({ exposeHeadRoutes: false })
+    fastify.post('/', {
+      handler: async () => {
+        handlerExecuted = true
+        return { ok: true }
+      },
+      schema: { response: responseSchema }
+    })
 
-  await t.assert.rejects(fastify.ready(), (err) => {
-    t.assert.strictEqual(err.code, 'FST_ERR_SCH_SERIALIZATION_BUILD')
-    return true
-  })
-  t.assert.strictEqual(handlerExecuted, false)
-})
-
-test('Invalid undefined response schema fails closed during schema compilation', async (t) => {
-  t.plan(3)
-  const fastify = Fastify({ exposeHeadRoutes: false })
-
-  let handlerExecuted = false
-  fastify.post('/undefined-response', {
-    handler: async () => { handlerExecuted = true; return { ok: true } },
-    schema: { response: { 200: undefined } }
-  })
-
-  await t.assert.rejects(fastify.ready(), (err) => {
-    t.assert.strictEqual(err.code, 'FST_ERR_SCH_SERIALIZATION_BUILD')
-    return true
-  })
-  t.assert.strictEqual(handlerExecuted, false)
+    await t.assert.rejects(fastify.ready(), (err) => {
+      t.assert.strictEqual(err.code, 'FST_ERR_SCH_SERIALIZATION_BUILD')
+      return true
+    })
+    t.assert.strictEqual(handlerExecuted, false)
+  }
 })
 
 test('Boolean false request schema via the query alias rejects every request', async (t) => {
