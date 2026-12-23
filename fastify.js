@@ -419,13 +419,23 @@ function fastify (serverOptions) {
       router.closeRoutes()
 
       hookRunnerApplication('preClose', fastify[kAvvioBoot], fastify, function () {
+        const servers = [instance.server, ...instance[kServerBindings]]
+
         if (fastify[kState].listening) {
           /* istanbul ignore next: Cannot test this without Node.js core support */
           if (forceCloseConnections === 'idle' && options.serverFactory) {
-            instance.server.closeIdleConnections()
+            for (const s of servers) {
+              if (typeof s.closeIdleConnections === 'function') {
+                s.closeIdleConnections()
+              }
+            }
             /* istanbul ignore next: Cannot test this without Node.js core support */
           } else if (serverHasCloseAllConnections && forceCloseConnections === true) {
-            instance.server.closeAllConnections()
+            for (const s of servers) {
+              if (typeof s.closeAllConnections === 'function') {
+                s.closeAllConnections()
+              }
+            }
           } else if (forceCloseConnections === true) {
             for (const conn of fastify[kKeepAliveConnections]) {
               // We must invoke the destroy method instead of merely unreffing
@@ -441,20 +451,50 @@ function fastify (serverOptions) {
         if (serverHasCloseHttp2Sessions) {
           instance.server.closeHttp2Sessions()
         }
+        for (const s of instance[kServerBindings]) {
+          if (typeof s.closeHttp2Sessions === 'function') {
+            s.closeHttp2Sessions()
+          }
+        }
 
         // No new TCP connections are accepted.
         // We must call close on the server even if we are not listening
         // otherwise memory will be leaked.
         // https://github.com/nodejs/node/issues/48604
         if (!options.serverFactory || fastify[kState].listening) {
-          instance.server.close(function (err) {
-            /* c8 ignore next 6 */
-            if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') {
-              done(null)
-            } else {
-              done()
-            }
-          })
+          // server.close() only reaps the keep-alive connections that are idle
+          // when it is called. A connection that is serving a request at that
+          // point becomes idle later, and would otherwise keep close() waiting
+          // until keepAliveTimeout, so reap those too.
+          let reaper = null
+          let closed = false
+          if (forceCloseConnections === 'idle' && fastify[kState].listening) {
+            reaper = setInterval(() => {
+              /* c8 ignore next 4 */
+              if (closed) {
+                clearInterval(reaper)
+                return
+              }
+              instance.server.closeIdleConnections()
+            }, 250)
+            reaper.unref()
+          }
+
+          let pending = servers.length
+          let firstError = null
+          for (const s of servers) {
+            s.close(function (err) {
+              /* c8 ignore next 3 */
+              if (err && err.code !== 'ERR_SERVER_NOT_RUNNING' && !firstError) {
+                firstError = err
+              }
+              if (--pending === 0) {
+                closed = true
+                clearInterval(reaper)
+                done(firstError)
+              }
+            })
+          }
         } else {
           process.nextTick(done, null)
         }

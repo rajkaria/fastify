@@ -777,3 +777,148 @@ test('does not destroy connections with in-flight requests (default options)', a
   t.assert.strictEqual(response.statusCode, 200)
   t.assert.deepStrictEqual(await response.body.json(), { hello: 'world' })
 })
+
+test('close() does not wait for keepAliveTimeout when a connection becomes idle after close() was called', { timeout: 5000 }, async t => {
+  const fastify = Fastify({ keepAliveTimeout: 60000 })
+  let release
+  let handling
+  const requested = new Promise((resolve) => { handling = resolve })
+  fastify.get('/', () => new Promise((resolve) => {
+    release = () => resolve({ hello: 'world' })
+    handling()
+  }))
+  let closeStarted
+  const closing = new Promise((resolve) => { closeStarted = resolve })
+  fastify.addHook('preClose', async () => { closeStarted() })
+  await fastify.listen({ port: 0, host: '127.0.0.1' })
+
+  const client = net.createConnection({ port: fastify.server.address().port, host: '127.0.0.1' })
+  t.after(() => client.destroy())
+  let received = ''
+  client.on('data', (chunk) => { received += chunk })
+  const closed = new Promise((resolve) => client.once('close', resolve))
+  await new Promise((resolve) => client.once('connect', resolve))
+  client.write('GET / HTTP/1.1\r\nHost: fastify.test\r\nConnection: keep-alive\r\n\r\n')
+  await requested
+
+  // the connection is busy when server.close() is called, so it is not reaped there
+  const closePromise = fastify.close()
+  await closing
+  await new Promise((resolve) => {
+    const check = () => (fastify.server.listening ? setImmediate(check) : resolve())
+    check()
+  })
+  // the request stays in flight for longer than a tick of the reaper
+  await sleep(400)
+  t.assert.strictEqual(client.destroyed, false)
+  release()
+  // without the fix, close() waits for keepAliveTimeout and the test times out
+  await closePromise
+
+  // the server reaps the connection once it becomes idle
+  await closed
+  t.assert.match(received, /^HTTP\/1\.1 200 OK/)
+  t.assert.strictEqual(received.split('\r\n\r\n')[1], '{"hello":"world"}')
+})
+
+test('reaps a connection of a secondary binding once it becomes idle after close() was called', { timeout: 5000 }, async t => {
+  const fastify = Fastify({ keepAliveTimeout: 60000 })
+  let release
+  let handling
+  const requested = new Promise((resolve) => { handling = resolve })
+  fastify.get('/', () => new Promise((resolve) => {
+    release = () => resolve({ hello: 'world' })
+    handling()
+  }))
+  // "localhost" is bound on every address it resolves to
+  await fastify.listen({ port: 0 })
+  const main = fastify.server.address()
+  const secondary = fastify.addresses().find((addr) => addr.address !== main.address)
+  if (secondary === undefined) {
+    await fastify.close()
+    t.skip('localhost resolves to a single address')
+    return
+  }
+
+  const client = net.createConnection({ port: secondary.port, host: secondary.address })
+  t.after(() => client.destroy())
+  let received = ''
+  client.on('data', (chunk) => { received += chunk })
+  const closed = new Promise((resolve) => client.once('close', resolve))
+  await new Promise((resolve) => client.once('connect', resolve))
+  client.write('GET / HTTP/1.1\r\nHost: fastify.test\r\nConnection: keep-alive\r\n\r\n')
+  await requested
+
+  // the main server has no connection, so it closes, and the secondary one
+  // with it, while this request is still in flight
+  await fastify.close()
+  // the request stays in flight for longer than a tick of the reaper
+  await sleep(400)
+  t.assert.strictEqual(client.destroyed, false)
+  release()
+
+  // without the fix, the connection stays open until keepAliveTimeout and the
+  // test times out
+  await closed
+  t.assert.match(received, /^HTTP\/1\.1 200 OK/)
+  t.assert.strictEqual(received.split('\r\n\r\n')[1], '{"hello":"world"}')
+})
+
+test('does not destroy connections with in-flight requests on secondary dual-stack listener (#7043)', async t => {
+  const proxyquire = require('proxyquire')
+  const FastifyDual = proxyquire('..', {
+    './lib/server.js': proxyquire('../lib/server.js', {
+      'node:dns': {
+        lookup: function (host, option, callback) {
+          process.nextTick(callback, null, [
+            { address: '127.0.0.1', family: 4 },
+            { address: '::1', family: 6 }
+          ])
+        }
+      }
+    })
+  })
+
+  let inFlightAtOnClose = null
+  let inFlight = 0
+  const fastify = FastifyDual()
+
+  fastify.addHook('onClose', async () => {
+    inFlightAtOnClose = inFlight
+  })
+
+  fastify.get('/slow', async () => {
+    inFlight++
+    await sleep(200)
+    inFlight--
+    return { hello: 'world' }
+  })
+
+  await fastify.listen({ port: 0 })
+
+  const mainFamily = fastify.server.address().family
+  const secondaryAddress = fastify.addresses().find(a => a.family !== mainFamily)
+  t.assert.ok(secondaryAddress, 'secondary listener must be bound')
+
+  const host = secondaryAddress.family === 'IPv6'
+    ? `[${secondaryAddress.address}]`
+    : secondaryAddress.address
+  const client = new Client(`http://${host}:${secondaryAddress.port}`)
+  t.after(() => client.close())
+
+  const requestPromise = client.request({
+    path: '/slow',
+    method: 'GET',
+    headers: { connection: 'close' }
+  })
+
+  // Ensure request has reached the secondary server and is in flight
+  await sleep(50)
+
+  await fastify.close()
+
+  t.assert.strictEqual(inFlightAtOnClose, 0)
+  const response = await requestPromise
+  t.assert.strictEqual(response.statusCode, 200)
+  t.assert.deepStrictEqual(await response.body.json(), { hello: 'world' })
+})
