@@ -154,3 +154,84 @@ test('diagnostics channel error event should report 500 for error with statusCod
   t.assert.strictEqual(diagnosticsStatusCode, res.statusCode, 'diagnostics status should match response status')
   t.assert.strictEqual(diagnosticsError.message, 'custom invalid status')
 })
+
+for (const subscribed of [true, false]) {
+  for (const handlerType of ['sync', 'async']) {
+    for (const field of ['statusCode', 'status']) {
+      test(`an error whose ${field} getter throws gets a 500 from a ${handlerType} handler ${subscribed ? 'with' : 'without'} a subscriber`, async (t) => {
+        t.plan(3)
+        const fastify = Fastify()
+        t.after(() => fastify.close())
+
+        if (subscribed) {
+          const channel = diagnostics.channel('tracing:fastify.request.handler:error')
+          const handler = () => {}
+          channel.subscribe(handler)
+          t.after(() => channel.unsubscribe(handler))
+        }
+
+        let handledError
+        fastify.setErrorHandler((error, request, reply) => {
+          handledError = error
+          reply.send(error)
+        })
+
+        const createError = () => {
+          const err = new Error('original')
+          Object.defineProperty(err, field, { get () { throw new Error('getter') } })
+          return err
+        }
+
+        if (handlerType === 'sync') {
+          fastify.get('/', () => { throw createError() })
+        } else {
+          fastify.get('/', async () => { throw createError() })
+        }
+
+        const res = await fastify.inject('/')
+
+        t.assert.strictEqual(res.statusCode, 500)
+        t.assert.strictEqual(JSON.parse(res.payload).message, 'original')
+        t.assert.strictEqual(handledError.message, 'original')
+      })
+    }
+  }
+}
+
+test('a subscriber does not change the status a custom error handler sends', async (t) => {
+  const statusInChannel = []
+  const channel = diagnostics.channel('tracing:fastify.request.handler:error')
+  const handler = (msg) => { statusInChannel.push(msg.reply.statusCode) }
+
+  const build = () => {
+    const fastify = Fastify()
+    // a custom error handler that does not set a status code
+    fastify.setErrorHandler((error, request, reply) => {
+      reply.send({ message: error.message, statusInHandler: reply.statusCode })
+    })
+    const notFound = () => Object.assign(new Error('not found'), { statusCode: 404 })
+    fastify.get('/sync', () => { throw notFound() })
+    fastify.get('/async', async () => { throw notFound() })
+    fastify.get('/hook', { preHandler: async () => { throw notFound() } }, async () => 'ok')
+    return fastify
+  }
+
+  const withoutSubscriber = build()
+  t.after(() => withoutSubscriber.close())
+  const withSubscriber = build()
+  t.after(() => withSubscriber.close())
+
+  for (const url of ['/sync', '/async', '/hook']) {
+    const expected = await withoutSubscriber.inject(url)
+
+    channel.subscribe(handler)
+    const res = await withSubscriber.inject(url)
+    channel.unsubscribe(handler)
+
+    t.assert.strictEqual(res.statusCode, expected.statusCode, url)
+    t.assert.deepStrictEqual(res.json(), expected.json(), url)
+  }
+
+  // subscribers still see the status the default error handler would use
+  t.assert.deepStrictEqual(statusInChannel, [404, 404, 404])
+})
