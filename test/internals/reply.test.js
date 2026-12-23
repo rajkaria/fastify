@@ -492,22 +492,41 @@ test('Uint16Array without content type should send a application/octet-stream an
     })
   })
 })
-test('Uint8Array over a SharedArrayBuffer without content type should send a application/octet-stream and raw buffer', async t => {
+test('Uint8Array view of SharedArrayBuffer is sent as binary', async t => {
+  t.plan(3)
   const fastify = Fastify()
   t.after(() => fastify.close())
 
-  const payload = new Uint8Array(new SharedArrayBuffer(3))
-  payload.set([0x01, 0x02, 0x03])
-
-  fastify.get('/', function (req, reply) {
-    reply.send(payload)
+  const buffer = new SharedArrayBuffer(5)
+  new Uint8Array(buffer).set([10, 20, 30, 40, 50])
+  fastify.get('/', (req, reply) => {
+    return reply.send(new Uint8Array(buffer, 1, 3))
   })
 
-  const res = await fastify.inject({ method: 'GET', url: '/' })
-
-  t.assert.strictEqual(res.headers['content-type'], 'application/octet-stream')
-  t.assert.deepStrictEqual(res.rawPayload, Buffer.from([0x01, 0x02, 0x03]))
+  const response = await fastify.inject('/')
+  t.assert.strictEqual(response.statusCode, 200)
+  t.assert.strictEqual(response.headers['content-type'], 'application/octet-stream')
+  t.assert.deepStrictEqual(response.rawPayload, Buffer.from([20, 30, 40]))
 })
+
+test('returning a Uint16Array view of SharedArrayBuffer preserves the content type', async t => {
+  t.plan(3)
+  const fastify = Fastify()
+  t.after(() => fastify.close())
+
+  const buffer = new SharedArrayBuffer(8)
+  new Uint8Array(buffer).set([10, 20, 30, 40, 50, 60, 70, 80])
+  fastify.get('/', async (req, reply) => {
+    reply.type('application/x-custom-binary')
+    return new Uint16Array(buffer, 2, 2)
+  })
+
+  const response = await fastify.inject('/')
+  t.assert.strictEqual(response.statusCode, 200)
+  t.assert.strictEqual(response.headers['content-type'], 'application/x-custom-binary')
+  t.assert.deepStrictEqual(response.rawPayload, Buffer.from([30, 40, 50, 60]))
+})
+
 test('TypedArray with content type should not send application/octet-stream', (t, done) => {
   t.plan(4)
 
